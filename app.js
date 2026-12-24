@@ -4,6 +4,26 @@ const KEY = 'sb_publishable_uW9GHpkgPLvWOtL69DW3QA_3k7UeTNC';
 
 const $ = id => document.getElementById(id);
 
+function syncThemeBtn() {
+    const t = document.documentElement.getAttribute('data-theme') || 'dark';
+    const btn = $('themeBtn');
+    if (btn) {
+        btn.textContent = t === 'light' ? '🌙' : '☀️';
+        btn.setAttribute('aria-label', t === 'light' ? 'Switch to dark mode' : 'Switch to light mode');
+        btn.title = t === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+    }
+}
+
+function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('saaf_theme', next); } catch {}
+    syncThemeBtn();
+}
+
+syncThemeBtn();
+
 const truck = '<svg viewBox="0 0 130 70" width="130"><use href="#truck"/><use class="wheel" href="#wheel" x="14" y="48" width="20" height="20"/><use class="wheel" href="#wheel" x="94" y="48" width="20" height="20"/></svg>';
 
 $('mover').innerHTML = $('cruise').innerHTML = truck;
@@ -133,10 +153,10 @@ function haversine(lat1, lng1, lat2, lng2) {
 }
 
 function heatLevel(feels) {
-    if (feels >= 42) return { cls: 'extreme', label: 'EXTREME HEAT ALERT', tip: 'Stay indoors from 11 AM–5 PM. Drink ORS/water frequently. Call 1128 / Edhi for heatstroke help.' };
-    if (feels >= 38) return { cls: 'warning', label: 'HIGH HEAT WARNING', tip: 'Avoid direct sun between 12–4 PM. Carry water and rest in shade points below.' };
-    if (feels >= 32) return { cls: 'caution', label: 'HEAT CAUTION', tip: 'Stay hydrated and wear light clothes when outdoors.' };
-    return { cls: 'safe', label: 'COMFORTABLE / LOW HEAT', tip: 'Good weather for a neighborhood clean-up! Still bring water.' };
+    if (feels >= 42) return { cls: 'extreme', tagCls: 'heat-extreme-tag', label: 'EXTREME HEAT ALERT', tip: 'Stay indoors from 11 AM–5 PM. Drink ORS/water frequently. Call 1128 / Edhi for heatstroke help.' };
+    if (feels >= 38) return { cls: 'warning', tagCls: 'heat-warn-tag', label: 'HIGH HEAT WARNING', tip: 'Avoid direct sun between 12–4 PM. Carry water and rest in shade points below.' };
+    if (feels >= 32) return { cls: 'caution', tagCls: 'progress', label: 'HEAT CAUTION', tip: 'Stay hydrated and wear light clothes when outdoors.' };
+    return { cls: 'safe', tagCls: 'done', label: 'COMFORTABLE / LOW HEAT', tip: 'Good weather for a neighborhood clean-up! Still bring water.' };
 }
 
 async function loadWeather() {
@@ -177,7 +197,7 @@ function heatMarkup() {
         <div class="box heat-banner ${info.cls}">
             <div class="heat-top">
                 <div>
-                    <span class="tag ${info.cls === 'extreme' ? '' : info.cls === 'warning' ? 'progress' : info.cls === 'caution' ? 'progress' : 'done'}">
+                    <span class="tag ${info.tagCls}">
                         🌡️ ${info.label}
                     </span>
                     <h2>Karachi Heat &amp; Cooling Points</h2>
@@ -718,6 +738,8 @@ function locate() {
 function previewPhoto(input) {
     const file = input.files && input.files[0];
     const img = $('phPreview');
+    lastAiText = '';
+    if ($('aiResult')) $('aiResult').innerHTML = '';
     if (!img) return;
     if (!file) {
         img.style.display = 'none';
