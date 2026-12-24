@@ -75,20 +75,141 @@ const AREAS = [
     'Surjani'
 ];
 
-let me, list = [], votes = [], people = [], map, pos;
+// Nearby public water sabeels and shaded parks/cooling points across Karachi
+const COOL_SPOTS = [
+    { name: 'Frere Hall Gardens', area: 'Saddar', kind: 'both', lat: 24.8469, lng: 67.0326, note: 'Shaded trees, benches & drinking water' },
+    { name: 'Bagh Ibne Qasim', area: 'Clifton', kind: 'both', lat: 24.8126, lng: 67.0308, note: 'Coastal park with shade & water kiosks' },
+    { name: 'Empress Market Shade Point', area: 'Saddar', kind: 'water', lat: 24.8626, lng: 67.0289, note: 'Community water sabeel near market gate' },
+    { name: 'Burnes Road Sabeel', area: 'Saddar', kind: 'water', lat: 24.8551, lng: 67.0169, note: 'Free chilled drinking water point' },
+    { name: 'Safari Park Shade Zone', area: 'Gulistan-e-Jauhar', kind: 'shade', lat: 24.9221, lng: 67.1103, note: 'Large tree canopy & shaded walking paths' },
+    { name: 'Askari Park', area: 'Gulshan', kind: 'both', lat: 24.8884, lng: 67.0688, note: 'Shaded family seating & water coolers' },
+    { name: 'Hill Park', area: 'Clifton', kind: 'shade', lat: 24.8712, lng: 67.0715, note: 'Hilltop breeze, trees & covered spots' },
+    { name: 'Zamzama Park', area: 'Clifton', kind: 'both', lat: 24.8189, lng: 67.0434, note: 'Shaded track & drinking water fountain' },
+    { name: 'Allama Iqbal Park (Gulshan)', area: 'Gulshan', kind: 'shade', lat: 24.9181, lng: 67.0942, note: 'Neighborhood park with green shade' },
+    { name: 'Paposh Nagar Park & Sabeel', area: 'Nazimabad', kind: 'both', lat: 24.9154, lng: 67.0332, note: 'Community shade & public water station' },
+    { name: 'Buffer Zone Family Park', area: 'North Karachi', kind: 'shade', lat: 24.9597, lng: 67.0642, note: 'Shaded benches & open air' },
+    { name: 'Korangi No. 4 Water Point', area: 'Korangi', kind: 'water', lat: 24.8358, lng: 67.1319, note: 'Filtered drinking water station' },
+    { name: 'Landhi Community Park', area: 'Landhi', kind: 'both', lat: 24.8442, lng: 67.1943, note: 'Shaded seating & water cooler' },
+    { name: 'Malir Model Park', area: 'Malir', kind: 'both', lat: 24.8935, lng: 67.2063, note: 'Trees, covered huts & drinking water' },
+    { name: 'Kakri Ground Shade Spot', area: 'Lyari', kind: 'water', lat: 24.8685, lng: 66.9964, note: 'Community water & relief point' },
+    { name: 'Orangi Town Community Park', area: 'Orangi', kind: 'shade', lat: 24.9462, lng: 66.9888, note: 'Open shaded neighborhood park' },
+    { name: 'Keamari Jetty Relief Point', area: 'Keamari', kind: 'water', lat: 24.8183, lng: 66.9765, note: 'Free water station near jetty road' },
+    { name: 'Surjani Sector 7 Park', area: 'Surjani', kind: 'shade', lat: 25.0211, lng: 67.0659, note: 'Shaded seating for families' }
+];
+
+const COOL_LABEL = {
+    water: '💧 Water',
+    shade: '🌳 Shade',
+    both: '💧🌳 Water & Shade'
+};
+
+let me, list = [], votes = [], people = [], map, pos, pickMarker;
+let reportLayer, waterLayer, shadeLayer;
+let mapLayers = { reports: true, water: true, shade: true };
+let weather = null;
+let lastAiText = '';
 
 const guide = `
 <div class="box">
     <h2>How it works</h2>
     <ol>
         <li>Create an account or log in.</li>
-        <li>Choose your area, describe the problem, add a photo and location.</li>
-        <li>The admin assigns a sanitation worker.</li>
-        <li>The worker cleans it and uploads an after photo. You earn 10 points.</li>
+        <li>Spot a garbage pile? Pick your area, upload a photo, share location (or tap the map), and optionally scan recyclables with <b>Gemini AI</b>.</li>
+        <li>Volunteers / sanitation workers claim open clean-ups, start work, and upload an after photo to mark them done.</li>
+        <li>Check the live <b>Heat Warning</b> banner to find the nearest public <b>water &amp; shade points</b>.</li>
     </ol>
-    <p>For an official government complaint, call 1128.</p>
+    <p>For an official government complaint, call <b>1128</b>.</p>
 </div>
 `;
+
+function haversine(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function heatLevel(feels) {
+    if (feels >= 42) return { cls: 'extreme', label: 'EXTREME HEAT ALERT', tip: 'Stay indoors from 11 AM–5 PM. Drink ORS/water frequently. Call 1128 / Edhi for heatstroke help.' };
+    if (feels >= 38) return { cls: 'warning', label: 'HIGH HEAT WARNING', tip: 'Avoid direct sun between 12–4 PM. Carry water and rest in shade points below.' };
+    if (feels >= 32) return { cls: 'caution', label: 'HEAT CAUTION', tip: 'Stay hydrated and wear light clothes when outdoors.' };
+    return { cls: 'safe', label: 'COMFORTABLE / LOW HEAT', tip: 'Good weather for a neighborhood clean-up! Still bring water.' };
+}
+
+async function loadWeather() {
+    const lat = pos ? pos.latitude : 24.8607;
+    const lng = pos ? pos.longitude : 67.0011;
+    try {
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,apparent_temperature,relative_humidity_2m&timezone=Asia%2FKarachi`);
+        if (!res.ok) throw new Error('Weather unavailable');
+        const data = await res.json();
+        const cur = data.current;
+        weather = {
+            temp: Math.round(cur.temperature_2m),
+            feels: Math.round(cur.apparent_temperature),
+            humidity: Math.round(cur.relative_humidity_2m),
+            live: true
+        };
+    } catch {
+        weather = { temp: 36, feels: 40, humidity: 58, live: false };
+    }
+    if ($('heatBox')) $('heatBox').innerHTML = heatMarkup();
+}
+
+function sortedCoolSpots() {
+    const baseLat = pos ? pos.latitude : 24.8607;
+    const baseLng = pos ? pos.longitude : 67.0011;
+    return COOL_SPOTS.map(s => ({
+        ...s,
+        dist: haversine(baseLat, baseLng, s.lat, s.lng)
+    })).sort((a, b) => a.dist - b.dist);
+}
+
+function heatMarkup() {
+    const w = weather || { temp: '--', feels: 36, humidity: '--', live: false };
+    const info = heatLevel(typeof w.feels === 'number' ? w.feels : 36);
+    const nearby = sortedCoolSpots().slice(0, 6);
+
+    return `
+        <div class="box heat-banner ${info.cls}">
+            <div class="heat-top">
+                <div>
+                    <span class="tag ${info.cls === 'extreme' ? '' : info.cls === 'warning' ? 'progress' : info.cls === 'caution' ? 'progress' : 'done'}">
+                        🌡️ ${info.label}
+                    </span>
+                    <h2>Karachi Heat &amp; Cooling Points</h2>
+                    <p class="muted">${esc(info.tip)}</p>
+                </div>
+                <div style="text-align:right">
+                    <div class="heat-temp">${w.temp}°C</div>
+                    <div class="heat-meta">
+                        <span>Feels ${w.feels}°C</span>
+                        <span>💧 ${w.humidity}%</span>
+                    </div>
+                    <div class="muted">${weather ? (w.live ? 'Live Open-Meteo' : 'Estimated') : 'Loading weather...'}</div>
+                </div>
+            </div>
+
+            <div class="cool-grid">
+                ${nearby.map(s => `
+                    <div class="cool-card">
+                        <span class="cool-tag ${s.kind}">${COOL_LABEL[s.kind]}</span>
+                        <h4>${esc(s.name)}</h4>
+                        <div class="muted">${esc(s.area)} • ${s.dist.toFixed(1)} km ${pos ? 'away' : 'from center'}</div>
+                        <p class="muted" style="margin:4px 0 8px">${esc(s.note)}</p>
+                        <div class="row-btns">
+                            <button class="sm sky" onclick="focusSpot(${s.lat},${s.lng},${arg(s.name)})">Show on map</button>
+                            <a class="btn sm mint" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}">Directions</a>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
 
 async function load() {
     try {
@@ -133,22 +254,28 @@ function auth() {
         map.remove();
         map = null;
     }
+    pickMarker = null;
     pos = null;
     $('who').innerHTML = '';
     $('litter').innerHTML = '';
     $('city').style.filter = '';
 
     $('app').innerHTML = `
+    <div id="heatBox">${heatMarkup()}</div>
     <div class="box">
         <h2>Log in or sign up</h2>
         <input id="nm" placeholder="Name (for sign up only)">
         <input id="em" type="email" placeholder="Email">
         <input id="pw" type="password" placeholder="Password (6+ characters)" onkeydown="if(event.key==='Enter')sign(0)">
 
-        <button onclick="sign(0)">Log in</button>
-        <button class="pink" onclick="sign(1)">Create account</button>
+        <div class="row-btns">
+            <button onclick="sign(0)">Log in</button>
+            <button class="pink" onclick="sign(1)">Create account</button>
+        </div>
     </div>
     ` + guide;
+
+    if (!weather) loadWeather();
 }
 
 async function sign(up) {
@@ -219,6 +346,8 @@ function render() {
     $('city').style.filter = `saturate(${1 - dirt * .05})`;
 
     let h = `
+    <div id="heatBox">${heatMarkup()}</div>
+
     <div class="stats">
         ${[
             ['Total reports', list.length],
@@ -252,22 +381,34 @@ function render() {
 
             <textarea id="det" placeholder="Describe the problem and a nearby landmark"></textarea>
 
-            <input id="ph" type="file" accept="image/*">
+            <input id="ph" type="file" accept="image/*" onchange="previewPhoto(this)">
+            <img id="phPreview" class="preview-img" alt="Selected photo preview">
 
-            <button id="locBtn" onclick="locate()">📍 Use my location</button>
-            <button class="pink" id="send" onclick="report()">Send report</button>
+            <div class="row-btns">
+                <button id="locBtn" onclick="locate()">${pos ? '📍 Location added' : '📍 Use my location'}</button>
+                <button class="sky" id="scanBtn" onclick="scanRecyclables()">♻️ Scan recyclables (Gemini)</button>
+                <button class="pink" id="send" onclick="report()">Send report</button>
+            </div>
+            <p class="muted" style="margin:6px 0 0">Tip: You can also tap anywhere on the Karachi map below to pin the exact spot.</p>
+
+            <div id="aiResult"></div>
         </div>
         `;
     }
 
     h += `
     <div class="box">
-        <h2>Karachi map</h2>
+        <h2>Karachi map — Clean &amp; Cool</h2>
+        <div class="map-toggles">
+            <button class="sm pink ${mapLayers.reports ? 'on' : ''}" id="tgReports" onclick="toggleLayer('reports')">🗑️ Garbage reports</button>
+            <button class="sm sky ${mapLayers.water ? 'on' : ''}" id="tgWater" onclick="toggleLayer('water')">💧 Water points</button>
+            <button class="sm mint ${mapLayers.shade ? 'on' : ''}" id="tgShade" onclick="toggleLayer('shade')">🌳 Shade points</button>
+        </div>
         <div id="map"></div>
     </div>
 
     <div class="box">
-        <h2>${me.role === 'worker' ? 'My tasks' : 'Reports'}</h2>
+        <h2>${me.role === 'worker' ? 'Clean-up tasks (claim &amp; complete)' : 'Reports'}</h2>
 
         <input id="q" placeholder="Search by area, type or ID" oninput="cards()">
 
@@ -339,6 +480,7 @@ function render() {
 
     cards();
     drawMap();
+    if (!weather) loadWeather();
 }
 
 function cards() {
@@ -346,7 +488,7 @@ function cards() {
     const s = $('fs').value;
 
     const rows = list.filter(x =>
-        (me.role !== 'worker' || x.worker_id === me.id) &&
+        (me.role !== 'worker' || x.worker_id === me.id || !x.worker_id) &&
         (!s || x.status === s) &&
         `#${x.id} ${x.area} ${x.type} ${x.details || ''}`.toLowerCase().includes(q)
     );
@@ -360,9 +502,11 @@ function cards() {
 
         if (me.role === 'citizen' && x.status !== 'done') {
             act = `
-                <button onclick="vote(${arg(x.id)})">
-                    👍 Me too (${n})
-                </button>
+                <div class="row-btns">
+                    <button onclick="vote(${arg(x.id)})">
+                        👍 Me too (${n})
+                    </button>
+                </div>
             `;
         }
 
@@ -388,19 +532,27 @@ function cards() {
         }
 
         if (me.role === 'worker' && x.status !== 'done') {
-            act = `
-                <button onclick="work(${arg(x.id)},'progress',this)">
-                    Start work
-                </button>
+            if (!x.worker_id) {
+                act = `
+                    <button class="mint" onclick="claim(${arg(x.id)},this)">
+                        ✋ Claim clean-up
+                    </button>
+                `;
+            } else {
+                act = `
+                    <button onclick="work(${arg(x.id)},'progress',this)">
+                        Start work
+                    </button>
 
-                <p>After photo:</p>
+                    <p>After photo:</p>
 
-                <input type="file" accept="image/*" id="a${esc(x.id)}">
+                    <input type="file" accept="image/*" id="a${esc(x.id)}">
 
-                <button class="pink" onclick="work(${arg(x.id)},'done',this)">
-                    Mark cleaned
-                </button>
-            `;
+                    <button class="pink" onclick="work(${arg(x.id)},'done',this)">
+                        Mark cleaned
+                    </button>
+                `;
+            }
         }
 
         return `
@@ -437,32 +589,104 @@ function drawMap() {
         map.remove();
         map = null;
     }
+    pickMarker = null;
 
     if (typeof L === 'undefined') {
         $('map').innerHTML = '<p>Map could not be loaded.</p>';
         return;
     }
 
-    map = L.map('map').setView([24.8607, 67.0011], 11);
+    map = L.map('map').setView(pos ? [pos.latitude, pos.longitude] : [24.8607, 67.0011], pos ? 13 : 11);
 
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap'
     }).addTo(map);
+
+    reportLayer = L.layerGroup();
+    waterLayer = L.layerGroup();
+    shadeLayer = L.layerGroup();
 
     list.filter(x =>
         Number.isFinite(Number(x.lat)) &&
         Number.isFinite(Number(x.lng)) &&
         x.lat !== null &&
         x.lng !== null &&
-        (me.role !== 'worker' || x.worker_id === me.id)
+        (me.role !== 'worker' || x.worker_id === me.id || !x.worker_id)
     ).forEach(x =>
         L.circleMarker([Number(x.lat), Number(x.lng)], {
             color: x.status === 'done' ? '#3ddc97' : '#ff5d8f',
+            fillOpacity: .75,
             radius: 9
         })
-        .addTo(map)
-        .bindPopup(`#${esc(x.id)} ${esc(x.type)}, ${esc(x.area)}`)
+        .bindPopup(`<b>#${esc(x.id)} ${esc(x.type)}</b><br>${esc(x.area)} • ${LABEL[x.status] || esc(x.status)}`)
+        .addTo(reportLayer)
     );
+
+    COOL_SPOTS.forEach(s => {
+        const popup = `<b>${COOL_LABEL[s.kind]}</b><br>${esc(s.name)}<br>${esc(s.area)}<br><small>${esc(s.note)}</small>`;
+        if (s.kind === 'water' || s.kind === 'both') {
+            L.circleMarker([s.lat, s.lng], {
+                color: '#5bc0eb',
+                fillColor: '#5bc0eb',
+                fillOpacity: .8,
+                radius: 8
+            }).bindPopup(popup).addTo(waterLayer);
+        }
+        if (s.kind === 'shade' || s.kind === 'both') {
+            L.circleMarker([s.lat, s.lng], {
+                color: '#3ddc97',
+                fillColor: '#3ddc97',
+                fillOpacity: .65,
+                radius: 10
+            }).bindPopup(popup).addTo(shadeLayer);
+        }
+    });
+
+    if (mapLayers.reports) reportLayer.addTo(map);
+    if (mapLayers.water) waterLayer.addTo(map);
+    if (mapLayers.shade) shadeLayer.addTo(map);
+
+    if (pos) {
+        pickMarker = L.circleMarker([pos.latitude, pos.longitude], {
+            color: '#ffc43d',
+            fillColor: '#ffc43d',
+            fillOpacity: .9,
+            radius: 10
+        }).addTo(map).bindPopup('Selected report location');
+    }
+
+    if (me.role === 'citizen') {
+        map.on('click', e => {
+            pos = { latitude: e.latlng.lat, longitude: e.latlng.lng };
+            if (pickMarker) map.removeLayer(pickMarker);
+            pickMarker = L.circleMarker([pos.latitude, pos.longitude], {
+                color: '#ffc43d',
+                fillColor: '#ffc43d',
+                fillOpacity: .9,
+                radius: 10
+            }).addTo(map).bindPopup('Selected report location').openPopup();
+            if ($('locBtn')) $('locBtn').textContent = '📍 Location added';
+            if ($('heatBox')) $('heatBox').innerHTML = heatMarkup();
+            toast('Location pinned on map');
+        });
+    }
+}
+
+function toggleLayer(name) {
+    mapLayers[name] = !mapLayers[name];
+    const layer = name === 'reports' ? reportLayer : name === 'water' ? waterLayer : shadeLayer;
+    const btn = $(name === 'reports' ? 'tgReports' : name === 'water' ? 'tgWater' : 'tgShade');
+    if (btn) btn.classList.toggle('on', mapLayers[name]);
+    if (map && layer) {
+        mapLayers[name] ? layer.addTo(map) : map.removeLayer(layer);
+    }
+}
+
+function focusSpot(lat, lng, name) {
+    if (!map) return;
+    $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    map.setView([lat, lng], 15);
+    L.popup().setLatLng([lat, lng]).setContent(`<b>${esc(name)}</b>`).openOn(map);
 }
 
 function locate() {
@@ -473,12 +697,165 @@ function locate() {
     navigator.geolocation.getCurrentPosition(
         p => {
             pos = p.coords;
-            if (map) map.setView([pos.latitude, pos.longitude], 15);
+            if (map) {
+                map.setView([pos.latitude, pos.longitude], 14);
+                if (pickMarker) map.removeLayer(pickMarker);
+                pickMarker = L.circleMarker([pos.latitude, pos.longitude], {
+                    color: '#ffc43d',
+                    fillColor: '#ffc43d',
+                    fillOpacity: .9,
+                    radius: 10
+                }).addTo(map).bindPopup('Your location').openPopup();
+            }
             if ($('locBtn')) $('locBtn').textContent = '📍 Location added';
-            toast('Location added');
+            loadWeather();
+            toast('Location added & cooling points sorted');
         },
-        () => toast('Please allow location access')
+        () => toast('Please allow location access (or tap on the map)')
     );
+}
+
+function previewPhoto(input) {
+    const file = input.files && input.files[0];
+    const img = $('phPreview');
+    if (!img) return;
+    if (!file) {
+        img.style.display = 'none';
+        img.src = '';
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+        img.src = e.target.result;
+        img.style.display = 'block';
+    };
+    reader.readAsDataURL(file);
+}
+
+function getGeminiKey() {
+    return localStorage.getItem('saaf_gemini_key') || '';
+}
+
+function saveGeminiKey() {
+    const input = $('gemKey');
+    const key = input ? input.value.trim() : '';
+    if (!key) return toast('Please paste your Gemini API key');
+    localStorage.setItem('saaf_gemini_key', key);
+    toast('Gemini key saved in your browser');
+    scanRecyclables();
+}
+
+function clearGeminiKey() {
+    localStorage.removeItem('saaf_gemini_key');
+    toast('Gemini key removed');
+    if ($('aiResult')) $('aiResult').innerHTML = '';
+}
+
+function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error('Could not read photo'));
+        reader.readAsDataURL(file);
+    });
+}
+
+function addAiToDetails() {
+    if (!lastAiText || !$('det')) return;
+    const cur = $('det').value.trim();
+    $('det').value = cur ? `${cur}\n\n${lastAiText}` : lastAiText;
+    toast('Recycling scan added to details');
+}
+
+async function scanRecyclables() {
+    const box = $('aiResult');
+    const file = $('ph')?.files[0];
+
+    if (!file) {
+        return toast('Please choose a photo first');
+    }
+
+    const key = getGeminiKey();
+    if (!key) {
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>♻️ Gemini Recycling Scanner</b>
+                <p class="muted">Enter your Gemini API key to spot recyclables in this photo. It stays saved only in your browser (localStorage).</p>
+                <div class="ai-key-box">
+                    <input id="gemKey" type="password" placeholder="AIza...">
+                    <button class="sm sky" onclick="saveGeminiKey()">Save &amp; Scan</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    const btn = $('scanBtn');
+    if (btn) btn.disabled = true;
+    box.innerHTML = '<div class="ai-box">🔍 Scanning photo with Gemini...</div>';
+
+    try {
+        const b64 = await fileToBase64(file);
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [
+                        {
+                            text: 'Look at this garbage/waste photo from Karachi. Return ONLY valid JSON with keys: "recyclable" (array of short strings of items that can be recycled), "non_recyclable" (array of short strings), "tip" (one short practical sorting/recycling tip). If no waste is visible, return empty arrays and a brief tip.'
+                        },
+                        {
+                            inline_data: {
+                                mime_type: file.type || 'image/jpeg',
+                                data: b64
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: 'application/json'
+                }
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error?.message || 'Gemini request failed');
+        }
+
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(raw);
+        const rec = Array.isArray(parsed.recyclable) ? parsed.recyclable : [];
+        const non = Array.isArray(parsed.non_recyclable) ? parsed.non_recyclable : [];
+        const tip = parsed.tip || 'Keep dry recyclables separate from wet waste.';
+
+        lastAiText = `Recyclables spotted (Gemini): ${rec.length ? rec.join(', ') : 'None clearly visible'}.`;
+
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>♻️ Gemini Recycling Scan</b>
+                <p><b>Can be recycled:</b></p>
+                <ul>${rec.length ? rec.map(i => `<li>${esc(i)}</li>`).join('') : '<li>None clearly spotted</li>'}</ul>
+                ${non.length ? `<p><b>Non-recyclable / general waste:</b></p><ul>${non.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+                <p class="muted"><b>Tip:</b> ${esc(tip)}</p>
+                <div class="row-btns">
+                    <button class="sm mint" onclick="addAiToDetails()">Add to report details</button>
+                    <button class="sm" onclick="clearGeminiKey()">Remove key</button>
+                </div>
+            </div>
+        `;
+    } catch (e) {
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>⚠️ Gemini Scan Error</b>
+                <p class="muted">${esc(e.message)}</p>
+                <button class="sm" onclick="clearGeminiKey()">Change / remove key</button>
+            </div>
+        `;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 async function upload(file) {
@@ -564,6 +941,20 @@ async function assign(id, w) {
                 .eq('id', id),
             'Worker assigned'
         );
+    }
+}
+
+async function claim(id, btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const res = await db.from('complaints')
+            .update({ worker_id: me.id, status: 'assigned' })
+            .eq('id', id);
+        if (res.error && btn) btn.disabled = false;
+        after(res, 'Clean-up claimed!');
+    } catch (e) {
+        if (btn) btn.disabled = false;
+        toast(e.message || 'Could not claim clean-up');
     }
 }
 
