@@ -1,8 +1,15 @@
-const URL_ = 'https://airpfzflriputllmxgok.supabase.co';
-const KEY = 'sb_publishable_uW9GHpkgPLvWOtL69DW3QA_3k7UeTNC';
-const BUCKET = 'complaint-images';
-
 const $ = id => document.getElementById(id);
+
+const STORE = {
+    users: 'saaf_users_v1',
+    complaints: 'saaf_complaints_v1',
+    votes: 'saaf_votes_v1',
+    session: 'saaf_session_v1',
+    theme: 'saaf_theme',
+    gemini: 'saaf_gemini_key'
+};
+
+// ---------- THEME ----------
 
 function syncThemeBtn() {
     const t = document.documentElement.getAttribute('data-theme') || 'dark';
@@ -18,13 +25,14 @@ function toggleTheme() {
     const cur = document.documentElement.getAttribute('data-theme') || 'dark';
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('saaf_theme', next); } catch {}
+    try { localStorage.setItem(STORE.theme, next); } catch {}
     syncThemeBtn();
 }
 
 syncThemeBtn();
 
-// Minimal fast loader animation
+// ---------- LOADER ----------
+
 const start = performance.now();
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -34,7 +42,7 @@ function loading(now) {
         return;
     }
 
-    const p = Math.max(0, Math.min((now - start) / 650, 1));
+    const p = Math.max(0, Math.min((now - start) / 600, 1));
     if ($('meter')) $('meter').style.width = p * 100 + '%';
     if ($('pct')) $('pct').textContent = Math.round(p * 100) + '%';
 
@@ -45,7 +53,7 @@ function loading(now) {
 
 requestAnimationFrame(loading);
 
-const db = supabase.createClient(URL_, KEY);
+// ---------- HELPERS ----------
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const arg = v => JSON.stringify(v).replace(/"/g, '&quot;');
@@ -57,6 +65,136 @@ const toast = m => {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').style.display = 'none', 3800);
 };
+
+async function hashPassword(pw) {
+    try {
+        if (crypto?.subtle) {
+            const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
+            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+    } catch {}
+    return 'plain:' + pw;
+}
+
+function readJSON(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function writeJSON(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch {
+        toast('Browser storage is full. Try removing old complaints or using a smaller photo.');
+        return false;
+    }
+}
+
+const uid = prefix => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+// ---------- SEED DATA ----------
+
+const SEED_USERS = [
+    {
+        id: 'u_admin',
+        full_name: 'Zayan Salman (Admin)',
+        email: 'admin@saafkarachi.pk',
+        password_hash: 'plain:admin123',
+        role: 'admin',
+        points: 120,
+        created_at: new Date('2026-12-20T09:00:00Z').toISOString()
+    },
+    {
+        id: 'u_worker',
+        full_name: 'Bilal Ahmed (Volunteer)',
+        email: 'worker@saafkarachi.pk',
+        password_hash: 'plain:worker123',
+        role: 'worker',
+        points: 80,
+        created_at: new Date('2026-12-21T10:30:00Z').toISOString()
+    },
+    {
+        id: 'u_citizen',
+        full_name: 'Ayesha Khan',
+        email: 'citizen@saafkarachi.pk',
+        password_hash: 'plain:citizen123',
+        role: 'citizen',
+        points: 30,
+        created_at: new Date('2026-12-22T12:00:00Z').toISOString()
+    }
+];
+
+const SEED_COMPLAINTS = [
+    {
+        id: 1,
+        user_id: 'u_citizen',
+        title: 'Garbage pile',
+        description: 'Large pile of household waste near Empress Market east gate blocking pedestrian path.',
+        location: 'Saddar',
+        latitude: 24.8621,
+        longitude: 67.0282,
+        image_url: '',
+        status: 'pending',
+        created_at: new Date('2026-12-23T08:15:00Z').toISOString()
+    },
+    {
+        id: 2,
+        user_id: 'u_citizen',
+        title: 'Blocked drain',
+        description: 'Plastic bags clogging the roadside storm drain outside Block 13-D market.',
+        location: 'Gulshan',
+        latitude: 24.9186,
+        longitude: 67.0951,
+        image_url: '',
+        status: 'progress',
+        created_at: new Date('2026-12-23T14:40:00Z').toISOString()
+    },
+    {
+        id: 3,
+        user_id: 'u_worker',
+        title: 'Garbage pile',
+        description: 'Overflowing bin near Clifton coastal walkway — cleaned by weekend volunteer drive.',
+        location: 'Clifton',
+        latitude: 24.8141,
+        longitude: 67.0315,
+        image_url: '',
+        status: 'done',
+        created_at: new Date('2026-12-22T16:10:00Z').toISOString()
+    }
+];
+
+const SEED_VOTES = [
+    { id: 'v_1', user_id: 'u_worker', complaint_id: 1, created_at: new Date().toISOString() },
+    { id: 'v_2', user_id: 'u_admin', complaint_id: 1, created_at: new Date().toISOString() },
+    { id: 'v_3', user_id: 'u_citizen', complaint_id: 2, created_at: new Date().toISOString() }
+];
+
+function ensureSeed() {
+    if (!localStorage.getItem(STORE.users)) {
+        writeJSON(STORE.users, SEED_USERS);
+    }
+    if (!localStorage.getItem(STORE.complaints)) {
+        writeJSON(STORE.complaints, SEED_COMPLAINTS);
+    }
+    if (!localStorage.getItem(STORE.votes)) {
+        writeJSON(STORE.votes, SEED_VOTES);
+    }
+}
+
+async function passwordMatches(user, plainPw) {
+    if (!user?.password_hash) return false;
+    if (user.password_hash.startsWith('plain:')) {
+        return user.password_hash === 'plain:' + plainPw;
+    }
+    return user.password_hash === await hashPassword(plainPw);
+}
+
+// ---------- CONSTANTS ----------
 
 const LABEL = {
     pending: 'Pending',
@@ -110,6 +248,8 @@ const COOL_LABEL = {
     both: '💧🌳 Water & Shade'
 };
 
+// ---------- STATE ----------
+
 let me = null;
 let list = [];
 let votes = [];
@@ -123,30 +263,24 @@ let shadeLayer = null;
 let mapLayers = { reports: true, water: true, shade: true };
 let weather = null;
 let lastAiText = '';
-let currentUserId = null;
 
 const guide = `
 <div class="box">
     <h2>How it works</h2>
     <ol>
-        <li>Create an account or log in. Your profile is stored in Supabase automatically via trigger.</li>
-        <li>Spot a garbage pile? Pick your area, enter a title and description, upload a photo, share location (or tap the map), and optionally scan recyclables with <b>Gemini AI</b>.</li>
-        <li>Upvote important complaints once per account to help prioritize urgent areas.</li>
+        <li>Create an account or log in instantly (all data persists in your browser via <code>localStorage</code>).</li>
+        <li>Spot a garbage pile? Pick your area, enter a description, upload a photo, share location (or tap the map), and optionally scan recyclables with <b>Gemini AI</b>.</li>
+        <li>Volunteers and admins can claim open clean-ups, update status, and mark them cleaned (+10 points).</li>
         <li>Check the live <b>Heat Warning</b> banner to find the nearest public <b>water &amp; shade points</b>.</li>
-        <li>Admins manage complaint statuses and monitor registered users securely via Supabase RLS.</li>
     </ol>
     <p>For an official government complaint, call <b>1128</b>.</p>
 </div>
 `;
 
-// Helper to normalize complaint display fields safely
-function cName(p) {
-    return p?.full_name || p?.email || 'Citizen';
-}
+const cName = p => p?.full_name || p?.email || 'Citizen';
+const normalizeStatus = s => (LABEL[s] ? s : 'pending');
 
-function normalizeStatus(s) {
-    return LABEL[s] ? s : 'pending';
-}
+// ---------- HEAT & COOLING ----------
 
 function haversine(lat1, lng1, lat2, lng2) {
     const R = 6371;
@@ -238,73 +372,19 @@ function heatMarkup() {
     `;
 }
 
-// ---------- AUTH & SESSION ----------
+// ---------- LOCALSTORAGE AUTH & DATA ----------
 
-async function load() {
-    try {
-        const { data: { session }, error: sessErr } = await db.auth.getSession();
+function load() {
+    ensureSeed();
+    people = readJSON(STORE.users, []);
+    list = readJSON(STORE.complaints, []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    votes = readJSON(STORE.votes, []);
 
-        if (sessErr) {
-            toast(sessErr.message);
-            return auth();
-        }
+    const sessionId = localStorage.getItem(STORE.session);
+    me = sessionId ? people.find(u => u.id === sessionId) || null : null;
 
-        const user = session?.user;
-        if (!user) {
-            currentUserId = null;
-            return auth();
-        }
-
-        currentUserId = user.id;
-
-        const [pRes, cRes, vRes, allRes] = await Promise.all([
-            db.from('profiles').select('id, full_name, email, role, points, created_at').eq('id', user.id).maybeSingle(),
-            db.from('complaints').select('id, user_id, title, description, location, latitude, longitude, image_url, status, created_at').order('created_at', { ascending: false }),
-            db.from('votes').select('id, user_id, complaint_id, created_at'),
-            db.from('profiles').select('id, full_name, email, role, points, created_at').order('points', { ascending: false })
-        ]);
-
-        if (cRes.error) {
-            console.error('Complaints fetch error:', cRes.error);
-            toast(cRes.error.message);
-        }
-        if (vRes.error) {
-            console.error('Votes fetch error:', vRes.error);
-        }
-        if (allRes.error) {
-            console.error('Profiles fetch error:', allRes.error);
-        }
-
-        if (pRes.error) {
-            console.error('Profile fetch error:', pRes.error);
-            toast('Profile could not be loaded: ' + pRes.error.message);
-            $('app').innerHTML = `<div class="box"><h2>Could not load profile</h2><p>${esc(pRes.error.message)}</p><button onclick="load()">Retry</button> <button class="ghost" onclick="logout()">Log out</button></div>`;
-            return;
-        }
-
-        // Wait briefly for the on_auth_user_created trigger if profile isn't visible yet
-        if (!pRes.data) {
-            me = {
-                id: user.id,
-                full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Citizen',
-                email: user.email || '',
-                role: 'citizen',
-                points: 0
-            };
-        } else {
-            me = pRes.data;
-        }
-
-        list = cRes.data || [];
-        votes = vRes.data || [];
-        people = allRes.data || [me];
-
-        render();
-    } catch (e) {
-        console.error('Load error:', e);
-        toast(e.message || 'Failed to load');
-        $('app').innerHTML = `<div class="box"><h2>Could not load data</h2><p>${esc(e.message || 'Network error')}</p><button onclick="load()">Retry</button></div>`;
-    }
+    if (!me) return auth();
+    render();
 }
 
 function auth() {
@@ -322,7 +402,7 @@ function auth() {
     <div id="heatBox">${heatMarkup()}</div>
     <div id="reportAnchor" class="box">
         <h2>Log in or create an account</h2>
-        <p class="muted">Sign in to report garbage piles, vote on complaints, and track your neighborhood impact.</p>
+        <p class="muted">Instant local accounts — no email confirmation required. Everything saves in your browser.</p>
         <input id="nm" placeholder="Full name (for sign up only)">
         <input id="em" type="email" placeholder="Email address">
         <input id="pw" type="password" placeholder="Password (6+ characters)" onkeydown="if(event.key==='Enter')sign(0)">
@@ -331,100 +411,81 @@ function auth() {
             <button id="loginBtn" onclick="sign(0)">Log in</button>
             <button id="signupBtn" class="primary" onclick="sign(1)">Create account</button>
         </div>
+
+        <p class="muted" style="margin-top:14px">
+            <b>Demo accounts:</b>
+            <button class="sm ghost" type="button" onclick="quickLogin('admin@saafkarachi.pk','admin123')">Admin</button>
+            <button class="sm ghost" type="button" onclick="quickLogin('worker@saafkarachi.pk','worker123')">Volunteer</button>
+            <button class="sm ghost" type="button" onclick="quickLogin('citizen@saafkarachi.pk','citizen123')">Citizen</button>
+        </p>
     </div>
     ` + guide;
 
     if (!weather) loadWeather();
 }
 
+function quickLogin(email, password) {
+    if ($('em')) $('em').value = email;
+    if ($('pw')) $('pw').value = password;
+    sign(0);
+}
+
 async function sign(up) {
-    const email = $('em').value.trim();
-    const password = $('pw').value;
-    const fullName = $('nm').value.trim();
+    const email = ($('em')?.value || '').trim().toLowerCase();
+    const password = $('pw')?.value || '';
+    const fullName = ($('nm')?.value || '').trim();
 
     if (!email || !password) {
         return toast('Please enter your email and password');
     }
-
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return toast('Please enter a valid email address');
     }
-
     if (up && password.length < 6) {
         return toast('Password must be at least 6 characters');
     }
-
     if (up && !fullName) {
         return toast('Please enter your full name to sign up');
     }
 
-    const btn = $(up ? 'signupBtn' : 'loginBtn');
-    if (btn) btn.disabled = true;
+    ensureSeed();
+    const users = readJSON(STORE.users, []);
 
-    try {
-        const { data, error } = up
-            ? await db.auth.signUp({
-                email,
-                password,
-                options: {
-                    data: {
-                        full_name: fullName
-                    }
-                }
-            })
-            : await db.auth.signInWithPassword({
-                email,
-                password
-            });
-
-        if (error) {
-            return toast(error.message);
+    if (up) {
+        if (users.some(u => u.email.toLowerCase() === email)) {
+            return toast('An account with this email already exists. Please log in.');
         }
-
-        if (up && !data.session) {
-            toast('Account created! Please check your email to confirm, then log in.');
-            return;
-        }
-
-        toast(up ? 'Account created! Welcome to Saaf Karachi.' : 'Logged in successfully.');
+        const user = {
+            id: uid('u'),
+            full_name: fullName,
+            email,
+            password_hash: await hashPassword(password),
+            role: 'citizen',
+            points: 0,
+            created_at: new Date().toISOString()
+        };
+        users.push(user);
+        if (!writeJSON(STORE.users, users)) return;
+        localStorage.setItem(STORE.session, user.id);
+        toast('Account created! Welcome to Saaf Karachi.');
         load();
-    } catch (e) {
-        toast(e.message || 'Authentication failed');
-    } finally {
-        if (btn) btn.disabled = false;
+    } else {
+        const user = users.find(u => u.email.toLowerCase() === email);
+        if (!user || !(await passwordMatches(user, password))) {
+            return toast('Invalid email or password');
+        }
+        localStorage.setItem(STORE.session, user.id);
+        toast('Logged in successfully.');
+        load();
     }
 }
 
-async function logout() {
-    const { error } = await db.auth.signOut();
-    if (error) {
-        toast(error.message);
-        return;
-    }
+function logout() {
+    localStorage.removeItem(STORE.session);
     me = null;
-    currentUserId = null;
-    list = [];
-    votes = [];
-    people = [];
     toast('Logged out');
     auth();
 }
-
-// Keep UI synchronized on auth state changes (refresh, sign out, token refresh)
-db.auth.onAuthStateChange((event, session) => {
-    if (event === 'SIGNED_OUT') {
-        if (currentUserId !== null) {
-            currentUserId = null;
-            me = null;
-            list = [];
-            votes = [];
-            people = [];
-            auth();
-        }
-    } else if (event === 'SIGNED_IN' && session?.user && session.user.id !== currentUserId) {
-        load();
-    }
-});
 
 // ---------- RENDER DASHBOARD ----------
 
@@ -471,10 +532,7 @@ function render() {
             </div>
         `).join('')}
     </div>
-    `;
 
-    // All signed-in users (except if you want to restrict) can submit a complaint
-    h += `
     <div id="reportAnchor" class="box">
         <h2>Report a garbage pile</h2>
         <p class="muted">Upload a photo and pin the location so volunteers and city teams can act quickly.</p>
@@ -505,9 +563,7 @@ function render() {
 
         <div id="aiResult"></div>
     </div>
-    `;
 
-    h += `
     <div id="mapAnchor" class="box">
         <h2>Karachi map — Clean &amp; Cool</h2>
         <div class="map-toggles">
@@ -519,7 +575,7 @@ function render() {
     </div>
 
     <div class="box">
-        <h2>${isAdmin ? 'All complaints (Admin Dashboard)' : isWorker ? 'Clean-up complaints' : 'Community complaints &amp; your history'}</h2>
+        <h2>${isAdmin ? 'All complaints (Admin Dashboard)' : isWorker ? 'Clean-up complaints (claim &amp; complete)' : 'Community complaints &amp; your history'}</h2>
 
         <div class="grid" style="margin-bottom:14px">
             <input id="q" placeholder="Search by location, title, description or ID" oninput="cards()">
@@ -544,6 +600,8 @@ function render() {
     });
     const max = Math.max(1, ...Object.values(areas));
 
+    const rankedPeople = [...people].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+
     h += `
     <div class="grid">
         <div class="box">
@@ -563,9 +621,9 @@ function render() {
         <div class="box">
             <h3>Top citizens</h3>
             <ol>
-                ${people.slice(0, 5).map(p => `
+                ${rankedPeople.slice(0, 5).map(p => `
                     <li>${esc(cName(p))}: <b>${p.points ?? 0}</b> points <span class="muted">(${esc(p.role || 'citizen')})</span></li>
-                `).join('') || '<li class="muted">No profiles visible yet.</li>'}
+                `).join('')}
             </ol>
         </div>
     </div>
@@ -575,7 +633,7 @@ function render() {
         h += `
         <div class="box">
             <h2>Registered users (Admin)</h2>
-            <p class="muted">Role changes are enforced by Supabase Row Level Security — only admins can update roles or complaint statuses.</p>
+            <p class="muted">Manage user roles locally.</p>
             <div style="overflow-x:auto">
                 <table style="width:100%;border-collapse:collapse;font-size:.9rem">
                     <thead>
@@ -649,7 +707,7 @@ function cards() {
                     `).join('')}
                 </select>
                 <div class="row-btns">
-                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)}, this)" ${voted ? 'disabled' : ''}>
+                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)})" ${voted ? 'disabled' : ''}>
                         👍 ${voted ? 'Voted' : 'Upvote'} (${n})
                     </button>
                     <button class="sm pink" onclick="del(${arg(x.id)})">Delete</button>
@@ -658,22 +716,23 @@ function cards() {
         } else if (isWorker && st !== 'done') {
             act = `
                 <div class="row-btns">
-                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)}, this)" ${voted ? 'disabled' : ''}>
+                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)})" ${voted ? 'disabled' : ''}>
                         👍 ${voted ? 'Voted' : 'Upvote'} (${n})
                     </button>
-                    ${st === 'pending' ? `<button class="sm sky" onclick="updateStatus(${arg(x.id)}, 'progress', this)">Start clean-up</button>` : ''}
-                    <button class="sm mint" onclick="updateStatus(${arg(x.id)}, 'done', this)">Mark cleaned</button>
+                    ${st === 'pending' ? `<button class="sm sky" onclick="updateStatus(${arg(x.id)}, 'progress')">Start clean-up</button>` : ''}
+                    <button class="sm mint" onclick="updateStatus(${arg(x.id)}, 'done')">Mark cleaned</button>
                 </div>
             `;
         } else {
             act = `
                 <div class="row-btns">
-                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)}, this)" ${voted ? 'disabled' : ''}>
+                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)})" ${voted ? 'disabled' : ''}>
                         👍 ${voted ? 'Voted' : 'Me too'} (${n})
                     </button>
                     ${x.latitude != null && x.longitude != null ? `
                         <button class="sm ghost" onclick="focusSpot(${Number(x.latitude)}, ${Number(x.longitude)}, ${arg(x.title || x.location || 'Complaint')})">View pin</button>
                     ` : ''}
+                    ${x.user_id === me.id ? `<button class="sm pink" onclick="del(${arg(x.id)})">Delete</button>` : ''}
                 </div>
             `;
         }
@@ -684,7 +743,7 @@ function cards() {
                 <span class="tag ${esc(st)}">${LABEL[st]}</span>
                 <span class="muted">${esc(dateStr)}</span>
             </div>
-            <h3>${esc(x.title || 'Complaint')}</h3>
+            <h3>#${esc(x.id)} ${esc(x.title || 'Complaint')}</h3>
             <div class="muted"><b>${esc(x.location || 'Karachi')}</b>${x.user_id === me.id ? ' • Your report' : ''}</div>
             <p>${esc(x.description || '')}</p>
 
@@ -732,7 +791,7 @@ function drawMap() {
             fillOpacity: .75,
             radius: 9
         })
-        .bindPopup(`<b>${esc(x.title || 'Complaint')}</b><br>${esc(x.location || 'Karachi')} • ${LABEL[normalizeStatus(x.status)]}`)
+        .bindPopup(`<b>#${esc(x.id)} ${esc(x.title || 'Complaint')}</b><br>${esc(x.location || 'Karachi')} • ${LABEL[normalizeStatus(x.status)]}`)
         .addTo(reportLayer)
     );
 
@@ -827,7 +886,29 @@ function locate() {
     );
 }
 
-// ---------- PHOTO PREVIEW & GEMINI SCANNER ----------
+// ---------- PHOTO PREVIEW, COMPRESSION & GEMINI ----------
+
+function compressImage(file, maxW = 900, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read photo'));
+        reader.onload = e => {
+            const img = new Image();
+            img.onerror = () => resolve(e.target.result);
+            img.onload = () => {
+                const scale = Math.min(1, maxW / img.width);
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
 function previewPhoto(input) {
     const file = input.files && input.files[0];
@@ -849,20 +930,20 @@ function previewPhoto(input) {
 }
 
 function getGeminiKey() {
-    return localStorage.getItem('saaf_gemini_key') || '';
+    return localStorage.getItem(STORE.gemini) || '';
 }
 
 function saveGeminiKey() {
     const input = $('gemKey');
     const key = input ? input.value.trim() : '';
     if (!key) return toast('Please paste your Gemini API key');
-    localStorage.setItem('saaf_gemini_key', key);
+    localStorage.setItem(STORE.gemini, key);
     toast('Gemini key saved in your browser');
     scanRecyclables();
 }
 
 function clearGeminiKey() {
-    localStorage.removeItem('saaf_gemini_key');
+    localStorage.removeItem(STORE.gemini);
     toast('Gemini key removed');
     if ($('aiResult')) $('aiResult').innerHTML = '';
 }
@@ -974,37 +1055,7 @@ async function scanRecyclables() {
     }
 }
 
-// ---------- SUPABASE STORAGE & MUTATIONS ----------
-
-async function uploadImage(file) {
-    const parts = file.name.split('.');
-    const rawExt = parts.length > 1 ? parts.pop() : (file.type.split('/')[1] || 'jpg');
-    const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-    const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-    const { error } = await db.storage.from(BUCKET).upload(path, file, {
-        cacheControl: '3600',
-        upsert: false
-    });
-
-    if (error) {
-        console.error('Storage upload error:', error);
-        toast('Image upload failed: ' + error.message);
-        return null;
-    }
-
-    return db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
-}
-
-const after = ({ error }, msg) => {
-    if (error) {
-        console.error('Supabase error:', error);
-        toast(error.message);
-    } else {
-        toast(msg);
-        load();
-    }
-};
+// ---------- LOCALSTORAGE MUTATIONS ----------
 
 async function report() {
     const title = $('title').value.trim();
@@ -1016,20 +1067,15 @@ async function report() {
         return toast('Please fill in title, location, and description');
     }
 
-    if (!file) {
-        return toast('Please attach a complaint photo');
-    }
-
     $('send').disabled = true;
 
     try {
-        const image_url = await uploadImage(file);
-        if (!image_url) {
-            $('send').disabled = false;
-            return;
-        }
+        const image_url = file ? await compressImage(file) : '';
+        const complaints = readJSON(STORE.complaints, []);
+        const nextId = complaints.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
 
-        const res = await db.from('complaints').insert({
+        complaints.unshift({
+            id: nextId,
             user_id: me.id,
             title,
             description,
@@ -1037,78 +1083,87 @@ async function report() {
             latitude: pos ? pos.latitude : null,
             longitude: pos ? pos.longitude : null,
             image_url,
-            status: 'pending'
+            status: 'pending',
+            created_at: new Date().toISOString()
         });
 
-        if (res.error) {
+        if (!writeJSON(STORE.complaints, complaints)) {
             $('send').disabled = false;
-        } else {
-            pos = null;
-            lastAiText = '';
+            return;
         }
 
-        after(res, 'Complaint submitted!');
+        pos = null;
+        lastAiText = '';
+        toast('Complaint submitted!');
+        load();
     } catch (e) {
         if ($('send')) $('send').disabled = false;
         toast(e.message || 'Failed to submit complaint');
     }
 }
 
-async function vote(complaintId, btn) {
-    if (btn) btn.disabled = true;
-    try {
-        const { data, error } = await db.from('votes').insert({
-            user_id: me.id,
-            complaint_id: complaintId
-        }).select().single();
+function vote(complaintId) {
+    const allVotes = readJSON(STORE.votes, []);
+    const exists = allVotes.some(v => v.user_id === me.id && String(v.complaint_id) === String(complaintId));
+    if (exists) {
+        return toast('You already voted on this complaint');
+    }
 
-        if (error) {
-            if (error.code === '23505') {
-                toast('You already voted on this complaint');
-            } else {
-                toast(error.message);
-            }
-            if (btn) btn.disabled = false;
-            return;
+    allVotes.push({
+        id: uid('v'),
+        user_id: me.id,
+        complaint_id: complaintId,
+        created_at: new Date().toISOString()
+    });
+
+    if (!writeJSON(STORE.votes, allVotes)) return;
+    votes = allVotes;
+    cards();
+    toast('Vote added!');
+}
+
+function updateStatus(id, status) {
+    const complaints = readJSON(STORE.complaints, []);
+    const item = complaints.find(c => String(c.id) === String(id));
+    if (!item) return;
+
+    const wasDone = item.status === 'done';
+    item.status = status;
+    if (!writeJSON(STORE.complaints, complaints)) return;
+
+    // Award +10 points to the reporter when marked cleaned for the first time
+    if (status === 'done' && !wasDone) {
+        const users = readJSON(STORE.users, []);
+        const owner = users.find(u => u.id === item.user_id);
+        if (owner) {
+            owner.points = (owner.points ?? 0) + 10;
+            writeJSON(STORE.users, users);
         }
-
-        // Update UI immediately
-        votes.push(data || { user_id: me.id, complaint_id: complaintId });
-        cards();
-        toast('Vote added!');
-    } catch (e) {
-        if (btn) btn.disabled = false;
-        toast(e.message || 'Failed to vote');
     }
+
+    toast(`Status updated to ${LABEL[status] || status}`);
+    load();
 }
 
-async function updateStatus(id, status, btn) {
-    if (btn) btn.disabled = true;
-    try {
-        const res = await db.from('complaints')
-            .update({ status })
-            .eq('id', id);
-        if (res.error && btn) btn.disabled = false;
-        after(res, `Status updated to ${LABEL[status] || status}`);
-    } catch (e) {
-        if (btn) btn.disabled = false;
-        toast(e.message || 'Could not update status');
-    }
-}
-
-async function del(id) {
+function del(id) {
     if (!confirm('Delete this complaint?')) return;
-    after(
-        await db.from('complaints').delete().eq('id', id),
-        'Complaint deleted'
-    );
+    const complaints = readJSON(STORE.complaints, []).filter(c => String(c.id) !== String(id));
+    const allVotes = readJSON(STORE.votes, []).filter(v => String(v.complaint_id) !== String(id));
+    writeJSON(STORE.complaints, complaints);
+    writeJSON(STORE.votes, allVotes);
+    toast('Complaint deleted');
+    load();
 }
 
-async function setRole(id, role) {
-    after(
-        await db.from('profiles').update({ role }).eq('id', id),
-        'Role updated'
-    );
+function setRole(id, role) {
+    if (me.role !== 'admin') return toast('Only admins can change roles');
+    const users = readJSON(STORE.users, []);
+    const target = users.find(u => u.id === id);
+    if (!target) return;
+    target.role = role;
+    writeJSON(STORE.users, users);
+    toast('Role updated');
+    load();
 }
 
 load();
