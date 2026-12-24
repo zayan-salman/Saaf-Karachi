@@ -10,8 +10,14 @@ $('mover').innerHTML = $('cruise').innerHTML = truck;
 
 // Loading animation
 const start = performance.now();
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loading(now) {
+    if (reduceMotion) {
+        $('loader').classList.add('gone');
+        return;
+    }
+
     const p = Math.max(0, Math.min((now - start) / 3500, 1));
     const lane = $('lane').clientWidth;
     const x = p * (lane + 130) - 130;
@@ -35,11 +41,14 @@ requestAnimationFrame(loading);
 const db = supabase.createClient(URL_, KEY);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const arg = v => JSON.stringify(v).replace(/"/g, '&quot;');
 
+let toastTimer;
 const toast = m => {
     $('toast').textContent = m;
     $('toast').style.display = 'block';
-    setTimeout(() => $('toast').style.display = 'none', 3500);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').style.display = 'none', 3500);
 };
 
 const LABEL = {
@@ -82,38 +91,59 @@ const guide = `
 `;
 
 async function load() {
-    const { data: { user } } = await db.auth.getUser();
+    try {
+        const { data: { user }, error: userErr } = await db.auth.getUser();
 
-    if (!user) return auth();
+        if (userErr) {
+            toast(userErr.message);
+            return auth();
+        }
 
-    const [p, c, v, all] = await Promise.all([
-        db.from('profiles').select('*').eq('id', user.id).single(),
-        db.from('complaints').select('*').order('created_at', { ascending: false }),
-        db.from('votes').select('*'),
-        db.from('profiles').select('*').order('points', { ascending: false })
-    ]);
+        if (!user) return auth();
 
-    const err = p.error || c.error || v.error || all.error;
+        const [p, c, v, all] = await Promise.all([
+            db.from('profiles').select('*').eq('id', user.id).single(),
+            db.from('complaints').select('*').order('created_at', { ascending: false }),
+            db.from('votes').select('*'),
+            db.from('profiles').select('*').order('points', { ascending: false })
+        ]);
 
-    if (err) return toast(err.message);
+        const err = p.error || c.error || v.error || all.error;
 
-    me = p.data;
-    list = c.data;
-    votes = v.data;
-    people = all.data;
+        if (err) {
+            toast(err.message);
+            $('app').innerHTML = `<div class="box"><h2>Could not load data</h2><p>${esc(err.message)}</p><button onclick="load()">Retry</button></div>`;
+            return;
+        }
 
-    render();
+        me = p.data;
+        list = c.data || [];
+        votes = v.data || [];
+        people = all.data || [];
+
+        render();
+    } catch (e) {
+        toast(e.message || 'Failed to load');
+        $('app').innerHTML = `<div class="box"><h2>Could not load data</h2><p>${esc(e.message || 'Network error')}</p><button onclick="load()">Retry</button></div>`;
+    }
 }
 
 function auth() {
+    if (map) {
+        map.remove();
+        map = null;
+    }
+    pos = null;
     $('who').innerHTML = '';
+    $('litter').innerHTML = '';
+    $('city').style.filter = '';
 
     $('app').innerHTML = `
     <div class="box">
         <h2>Log in or sign up</h2>
         <input id="nm" placeholder="Name (for sign up only)">
         <input id="em" type="email" placeholder="Email">
-        <input id="pw" type="password" placeholder="Password (6+ characters)">
+        <input id="pw" type="password" placeholder="Password (6+ characters)" onkeydown="if(event.key==='Enter')sign(0)">
 
         <button onclick="sign(0)">Log in</button>
         <button class="pink" onclick="sign(1)">Create account</button>
@@ -122,16 +152,24 @@ function auth() {
 }
 
 async function sign(up) {
-    const email = $('em').value;
+    const email = $('em').value.trim();
     const password = $('pw').value;
 
-    const { error } = up
+    if (!email || !password) {
+        return toast('Please enter email and password');
+    }
+
+    if (up && password.length < 6) {
+        return toast('Password must be at least 6 characters');
+    }
+
+    const { data, error } = up
         ? await db.auth.signUp({
             email,
             password,
             options: {
                 data: {
-                    name: $('nm').value || 'Citizen'
+                    name: $('nm').value.trim() || 'Citizen'
                 }
             }
         })
@@ -140,11 +178,21 @@ async function sign(up) {
             password
         });
 
-    error ? toast(error.message) : load();
+    if (error) return toast(error.message);
+
+    if (up && !data.session) {
+        return toast('Account created! Please check your email to confirm.');
+    }
+
+    load();
 }
 
 async function logout() {
     await db.auth.signOut();
+    me = null;
+    list = [];
+    votes = [];
+    people = [];
     auth();
 }
 
@@ -176,7 +224,7 @@ function render() {
             ['Total reports', list.length],
             ['Open', list.length - done],
             ['Cleaned', done],
-            ['Your points', me.points]
+            ['Your points', me.points ?? 0]
         ].map(([t, n]) => `
             <div class="box">
                 <big>${n}</big>
@@ -206,7 +254,7 @@ function render() {
 
             <input id="ph" type="file" accept="image/*">
 
-            <button onclick="locate()">📍 Use my location</button>
+            <button id="locBtn" onclick="locate()">📍 Use my location</button>
             <button class="pink" id="send" onclick="report()">Send report</button>
         </div>
         `;
@@ -262,7 +310,7 @@ function render() {
                 ${people.filter(p => p.role === 'citizen')
                     .slice(0, 5)
                     .map(p => `
-                        <li>${esc(p.name)}: ${p.points} points</li>
+                        <li>${esc(p.name)}: ${p.points ?? 0} points</li>
                     `).join('')}
             </ol>
         </div>
@@ -278,7 +326,7 @@ function render() {
                 <p>
                     ${esc(p.name)} (${p.role})
 
-                    <button onclick="setRole('${p.id}','${p.role === 'worker' ? 'citizen' : 'worker'}')">
+                    <button onclick="setRole(${arg(p.id)},'${p.role === 'worker' ? 'citizen' : 'worker'}')">
                         ${p.role === 'worker' ? 'Remove worker' : 'Make worker'}
                     </button>
                 </p>
@@ -294,13 +342,13 @@ function render() {
 }
 
 function cards() {
-    const q = $('q').value.toLowerCase();
+    const q = $('q').value.trim().toLowerCase();
     const s = $('fs').value;
 
     const rows = list.filter(x =>
         (me.role !== 'worker' || x.worker_id === me.id) &&
         (!s || x.status === s) &&
-        `#${x.id} ${x.area} ${x.type}`.toLowerCase().includes(q)
+        `#${x.id} ${x.area} ${x.type} ${x.details || ''}`.toLowerCase().includes(q)
     );
 
     const workers = people.filter(p => p.role === 'worker');
@@ -312,7 +360,7 @@ function cards() {
 
         if (me.role === 'citizen' && x.status !== 'done') {
             act = `
-                <button onclick="vote(${x.id})">
+                <button onclick="vote(${arg(x.id)})">
                     👍 Me too (${n})
                 </button>
             `;
@@ -321,10 +369,10 @@ function cards() {
         if (me.role === 'admin') {
             act = `
                 ${x.status !== 'done' ? `
-                    <select onchange="assign(${x.id},this.value)">
+                    <select onchange="assign(${arg(x.id)},this.value)">
                         <option value="">Assign a worker</option>
                         ${workers.map(w => `
-                            <option value="${w.id}" ${w.id === x.worker_id ? 'selected' : ''}>
+                            <option value="${esc(w.id)}" ${w.id === x.worker_id ? 'selected' : ''}>
                                 ${esc(w.name)}
                             </option>
                         `).join('')}
@@ -333,7 +381,7 @@ function cards() {
 
                 <p>👍 ${n}</p>
 
-                <button class="pink" onclick="del(${x.id})">
+                <button class="pink" onclick="del(${arg(x.id)})">
                     Delete
                 </button>
             `;
@@ -341,15 +389,15 @@ function cards() {
 
         if (me.role === 'worker' && x.status !== 'done') {
             act = `
-                <button onclick="work(${x.id},'progress')">
+                <button onclick="work(${arg(x.id)},'progress',this)">
                     Start work
                 </button>
 
                 <p>After photo:</p>
 
-                <input type="file" accept="image/*" id="a${x.id}">
+                <input type="file" accept="image/*" id="a${esc(x.id)}">
 
-                <button class="pink" onclick="work(${x.id},'done')">
+                <button class="pink" onclick="work(${arg(x.id)},'done',this)">
                     Mark cleaned
                 </button>
             `;
@@ -357,10 +405,10 @@ function cards() {
 
         return `
         <div class="box card">
-            <h3>#${x.id} ${esc(x.type)}</h3>
+            <h3>#${esc(x.id)} ${esc(x.type)}</h3>
 
-            <span class="tag ${x.status}">
-                ${LABEL[x.status]}
+            <span class="tag ${esc(x.status)}">
+                ${LABEL[x.status] || esc(x.status)}
             </span>
 
             <p>
@@ -385,7 +433,15 @@ function cards() {
 }
 
 function drawMap() {
-    if (map) map.remove();
+    if (map) {
+        map.remove();
+        map = null;
+    }
+
+    if (typeof L === 'undefined') {
+        $('map').innerHTML = '<p>Map could not be loaded.</p>';
+        return;
+    }
 
     map = L.map('map').setView([24.8607, 67.0011], 11);
 
@@ -394,22 +450,31 @@ function drawMap() {
     }).addTo(map);
 
     list.filter(x =>
-        x.lat && (me.role !== 'worker' || x.worker_id === me.id)
+        Number.isFinite(Number(x.lat)) &&
+        Number.isFinite(Number(x.lng)) &&
+        x.lat !== null &&
+        x.lng !== null &&
+        (me.role !== 'worker' || x.worker_id === me.id)
     ).forEach(x =>
-        L.circleMarker([x.lat, x.lng], {
+        L.circleMarker([Number(x.lat), Number(x.lng)], {
             color: x.status === 'done' ? '#3ddc97' : '#ff5d8f',
             radius: 9
         })
         .addTo(map)
-        .bindPopup(`#${x.id} ${esc(x.type)}, ${esc(x.area)}`)
+        .bindPopup(`#${esc(x.id)} ${esc(x.type)}, ${esc(x.area)}`)
     );
 }
 
 function locate() {
+    if (!navigator.geolocation) {
+        return toast('Geolocation is not supported by your browser');
+    }
+
     navigator.geolocation.getCurrentPosition(
         p => {
             pos = p.coords;
-            map.setView([pos.latitude, pos.longitude], 15);
+            if (map) map.setView([pos.latitude, pos.longitude], 15);
+            if ($('locBtn')) $('locBtn').textContent = '📍 Location added';
             toast('Location added');
         },
         () => toast('Please allow location access')
@@ -417,7 +482,10 @@ function locate() {
 }
 
 async function upload(file) {
-    const path = `${me.id}/${Date.now()}.${file.name.split('.').pop()}`;
+    const parts = file.name.split('.');
+    const rawExt = parts.length > 1 ? parts.pop() : (file.type.split('/')[1] || 'jpg');
+    const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
     const { error } = await db.storage.from('photos').upload(path, file);
 
@@ -448,28 +516,34 @@ async function report() {
 
     $('send').disabled = true;
 
-    const photo_url = await upload(file);
+    try {
+        const photo_url = await upload(file);
 
-    if (!photo_url) {
-        return $('send').disabled = false;
+        if (!photo_url) {
+            $('send').disabled = false;
+            return;
+        }
+
+        const res = await db.from('complaints').insert({
+            type: $('type').value,
+            area: $('area').value,
+            details,
+            photo_url,
+            lat: pos ? pos.latitude : null,
+            lng: pos ? pos.longitude : null
+        });
+
+        if (res.error) {
+            $('send').disabled = false;
+        } else {
+            pos = null;
+        }
+
+        after(res, 'Report sent');
+    } catch (e) {
+        if ($('send')) $('send').disabled = false;
+        toast(e.message || 'Failed to send report');
     }
-
-    const res = await db.from('complaints').insert({
-        type: $('type').value,
-        area: $('area').value,
-        details,
-        photo_url,
-        lat: pos?.latitude,
-        lng: pos?.longitude
-    });
-
-    if (res.error) {
-        $('send').disabled = false;
-    } else {
-        pos = null;
-    }
-
-    after(res, 'Report sent');
 }
 
 async function vote(id) {
@@ -507,27 +581,38 @@ async function setRole(id, role) {
     );
 }
 
-async function work(id, status) {
+async function work(id, status, btn) {
     let url = null;
 
-    if (status === 'done') {
-        const f = $('a' + id).files[0];
+    if (btn) btn.disabled = true;
 
-        if (!f) {
-            return toast('Please add an after photo');
+    try {
+        if (status === 'done') {
+            const f = $('a' + id)?.files[0];
+
+            if (!f) {
+                if (btn) btn.disabled = false;
+                return toast('Please add an after photo');
+            }
+
+            if (!(url = await upload(f))) {
+                if (btn) btn.disabled = false;
+                return;
+            }
         }
 
-        if (!(url = await upload(f))) return;
-    }
-
-    after(
-        await db.rpc('worker_update', {
+        const res = await db.rpc('worker_update', {
             cid: id,
             new_status: status,
             after: url
-        }),
-        'Status updated'
-    );
+        });
+
+        if (res.error && btn) btn.disabled = false;
+        after(res, 'Status updated');
+    } catch (e) {
+        if (btn) btn.disabled = false;
+        toast(e.message || 'Failed to update status');
+    }
 }
 
 load();
