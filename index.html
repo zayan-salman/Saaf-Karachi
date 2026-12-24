@@ -29,6 +29,28 @@
         rel="stylesheet">
 
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            corePlugins: { preflight: false },
+            theme: {
+                extend: {
+                    colors: {
+                        clay: '#d97757',
+                        'clay-hover': '#c66547',
+                        sage: '#3d7a5a',
+                        'slate-blue': '#4a7c9b',
+                        cream: '#faf9f5',
+                        charcoal: '#141413'
+                    },
+                    fontFamily: {
+                        serif: ['Newsreader', 'Georgia', 'serif'],
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        };
+    </script>
     <link rel="stylesheet" href="style.css">
 </head>
 
