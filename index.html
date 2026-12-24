@@ -1,0 +1,86 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Saaf Karachi</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@400;700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <svg width="0" height="0" style="position:absolute">
+        <symbol id="truck" viewBox="0 0 130 70">
+            <path d="M4 10h76v44H4z" fill="#3ddc97" />
+            <path d="M14 18v28M30 18v28M46 18v28M62 18v28" stroke="#0b2545" stroke-width="3" />
+            <path d="M82 24h28l16 17v13H82z" fill="#ffc43d" />
+            <path d="M90 29h17l10 12H90z" fill="#bfeaff" />
+        </symbol>
+
+        <symbol id="wheel" viewBox="0 0 20 20">
+            <circle cx="10" cy="10" r="10" fill="#111" />
+            <path d="M10 3v14M3 10h14" stroke="#ddd" stroke-width="2" />
+        </symbol>
+    </svg>
+
+    <div id="loader">
+        <h1>Cleaning up Karachi...</h1>
+        <div id="lane">
+            <span style="left:28%">🗑️</span>
+            <span style="left:46%">🥤</span>
+            <span style="left:64%">🛍️</span>
+            <span style="left:82%">🍌</span>
+            <div id="mover"></div>
+        </div>
+        <div id="meter"></div>
+        <h3 id="pct">0%</h3>
+    </div>
+
+    <nav>
+        <b>Saaf Karachi</b>
+        <a class="btn pink" href="tel:1128">📞 Helpline 1128</a>
+        <a class="btn" href="https://wa.me/923181030851" target="_blank">WhatsApp</a>
+        <span id="who"></span>
+    </nav>
+
+    <div class="art"></div>
+
+    <div id="city">
+        <div class="stars"></div>
+        <div class="moon"></div>
+        <div class="cloud"></div>
+
+        <div class="hero">
+            <h1>Clean city starts with you</h1>
+            <p>Spot it. Snap it. Report it.</p>
+        </div>
+
+        <svg class="skyline" viewBox="0 0 600 140" preserveAspectRatio="xMidYMax slice">
+            <g fill="#0b2545">
+                <path d="M0 140V70h45v25h30V40h40v100h50V80h35v60zM410 140V55h40v85h15V85h50v35h30V35h35v105z" />
+                <path d="M225 140V95h25V75h15c5-60 75-60 80 0h15v20h25v45h-60v-30c-8-25-32-25-40 0v30z" />
+            </g>
+        </svg>
+
+        <div class="road"></div>
+        <div class="cruise" id="cruise"></div>
+        <div id="litter"></div>
+    </div>
+
+    <div class="art"></div>
+
+    <main id="app">Loading...</main>
+    <div id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js" defer></script>
+</body>
+
+</html>
