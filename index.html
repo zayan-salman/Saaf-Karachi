@@ -25,7 +25,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
         rel="stylesheet">
 
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -55,27 +55,26 @@
     </nav>
 
     <header id="top" class="hero-section">
-        <div class="hero-grid" aria-hidden="true"></div>
         <div class="hero-content">
-            <span class="eyebrow"><span class="dot"></span> Clean &amp; Cool • Karachi</span>
-            <h1>Keep Karachi<br><span class="grad-text">clean &amp; cool.</span></h1>
-            <p class="hero-sub">Report garbage piles with a photo and pin, claim neighborhood clean-ups, check live heat warnings with nearby water &amp; shade points, and scan recyclables with Gemini AI.</p>
+            <span class="eyebrow"><span class="dot"></span> Clean &amp; Cool &middot; Karachi</span>
+            <h1>Keep Karachi <em>clean &amp; cool.</em></h1>
+            <p class="hero-sub">A calm civic workspace for reporting street waste, claiming neighborhood clean-ups, tracking live heat warnings with water and shade points, and identifying recyclables with Gemini.</p>
             <div class="hero-cta">
-                <a class="btn primary" href="#reportAnchor">Report a Pile</a>
-                <a class="btn secondary" href="#heatAnchor">Water &amp; Shade</a>
-                <a class="btn ghost" href="#mapAnchor">Live Map</a>
+                <a class="btn primary" href="#reportAnchor">Report a pile</a>
+                <a class="btn ghost" href="#heatAnchor">Water &amp; shade</a>
+                <a class="btn ghost" href="#mapAnchor">Live map</a>
             </div>
         </div>
         <div class="hero-metrics" id="heroMetrics">
             <div class="metric-card">
-                <span class="metric-label">Air Status</span>
+                <span class="metric-label">Current temperature</span>
                 <strong id="heroTemp">--°C</strong>
                 <small id="heroHeat">Checking live weather...</small>
             </div>
             <div class="metric-card">
-                <span class="metric-label">Cooling Points</span>
-                <strong>18+</strong>
-                <small>Water sabeels &amp; shaded parks</small>
+                <span class="metric-label">Cooling stations</span>
+                <strong>18</strong>
+                <small>Public water sabeels &amp; shaded parks</small>
             </div>
         </div>
     </header>
