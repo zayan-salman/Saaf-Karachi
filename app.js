@@ -24,11 +24,7 @@ function toggleTheme() {
 
 syncThemeBtn();
 
-const truck = '<svg viewBox="0 0 130 70" width="130"><use href="#truck"/><use class="wheel" href="#wheel" x="14" y="48" width="20" height="20"/><use class="wheel" href="#wheel" x="94" y="48" width="20" height="20"/></svg>';
-
-$('mover').innerHTML = $('cruise').innerHTML = truck;
-
-// Loading animation
+// Minimal fast loader animation
 const start = performance.now();
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -38,18 +34,9 @@ function loading(now) {
         return;
     }
 
-    const p = Math.max(0, Math.min((now - start) / 3500, 1));
-    const lane = $('lane').clientWidth;
-    const x = p * (lane + 130) - 130;
-
-    $('mover').style.left = x + 'px';
-
-    $('lane').querySelectorAll('span').forEach(s =>
-        s.classList.toggle('picked', x + 115 > s.offsetLeft)
-    );
-
-    $('meter').style.width = p * 100 + '%';
-    $('pct').textContent = Math.round(p * 100) + '%';
+    const p = Math.max(0, Math.min((now - start) / 650, 1));
+    if ($('meter')) $('meter').style.width = p * 100 + '%';
+    if ($('pct')) $('pct').textContent = Math.round(p * 100) + '%';
 
     p < 1
         ? requestAnimationFrame(loading)
@@ -177,6 +164,101 @@ async function loadWeather() {
         weather = { temp: 36, feels: 40, humidity: 58, live: false };
     }
     if ($('heatBox')) $('heatBox').innerHTML = heatMarkup();
+    const info = heatLevel(weather.feels);
+    if ($('heroTemp')) $('heroTemp').textContent = `${weather.temp}°C`;
+    if ($('heroHeat')) $('heroHeat').textContent = `${info.label} • Feels ${weather.feels}°C`;
+}
+
+function sortedCoolSpots() {
+    const baseLat = pos ? pos.latitude : 24.8607;
+    const baseLng = pos ? pos.longitude : 67.0011;
+    return COOL_SPOTS.map(s => ({
+        ...s,
+        dist: haversine(baseLat, baseLng, s.lat, s.lng)
+    })).sort((a, b) => a.dist - b.dist);
+}
+
+function heatMarkup() {
+    const w = weather || { temp: '--', feels: 36, humidity: '--', live: false };
+    const info = heatLevel(typeof w.feels === 'number' ? w.feels : 36);
+    const nearby = sortedCoolSpots().slice(0, 6);
+
+    return `
+        <div class="box heat-banner ${info.cls}">
+            <div class="heat-top">
+                <div>
+                    <span class="tag ${info.tagCls}">
+                        🌡️ ${info.label}
+                    </span>
+                    <h2>Karachi Heat &amp; Cooling Points</h2>
+                    <p class="muted">${esc(info.tip)}</p>
+                </div>
+                <div style="text-align:right">
+                    <div class="heat-temp">${w.temp}°C</div>
+                    <div class="heat-meta">
+                        <span>Feels ${w.feels}°C</span>
+                        <span>💧 ${w.humidity}%</span>
+                    </div>
+                    <div class="muted">${weather ? (w.live ? 'Live Open-Meteo' : 'Estimated') : 'Loading weather...'}</div>
+                </div>
+            </div>
+
+            <div class="cool-grid">
+                ${nearby.map(s => `
+                    <div class="cool-card">
+                        <span class="cool-tag ${s.kind}">${COOL_LABEL[s.kind]}</span>
+                        <h4>${esc(s.name)}</h4>
+                        <div class="muted">${esc(s.area)} • ${s.dist.toFixed(1)} km ${pos ? 'away' : 'from center'}</div>
+                        <p class="muted" style="margin:4px 0 8px">${esc(s.note)}</p>
+                        <div class="row-btns">
+                            <button class="sm sky" onclick="focusSpot(${s.lat},${s.lng},${arg(s.name)})">Show on map</button>
+                            <a class="btn sm mint" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}">Directions</a>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function haversine(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function heatLevel(feels) {
+    if (feels >= 42) return { cls: 'extreme', tagCls: 'heat-extreme-tag', label: 'EXTREME HEAT ALERT', tip: 'Stay indoors from 11 AM–5 PM. Drink ORS/water frequently. Call 1128 / Edhi for heatstroke help.' };
+    if (feels >= 38) return { cls: 'warning', tagCls: 'heat-warn-tag', label: 'HIGH HEAT WARNING', tip: 'Avoid direct sun between 12–4 PM. Carry water and rest in shade points below.' };
+    if (feels >= 32) return { cls: 'caution', tagCls: 'progress', label: 'HEAT CAUTION', tip: 'Stay hydrated and wear light clothes when outdoors.' };
+    return { cls: 'safe', tagCls: 'done', label: 'COMFORTABLE / LOW HEAT', tip: 'Good weather for a neighborhood clean-up! Still bring water.' };
+}
+
+async function loadWeather() {
+    const lat = pos ? pos.latitude : 24.8607;
+    const lng = pos ? pos.longitude : 67.0011;
+    try {
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,apparent_temperature,relative_humidity_2m&timezone=Asia%2FKarachi`);
+        if (!res.ok) throw new Error('Weather unavailable');
+        const data = await res.json();
+        const cur = data.current;
+        weather = {
+            temp: Math.round(cur.temperature_2m),
+            feels: Math.round(cur.apparent_temperature),
+            humidity: Math.round(cur.relative_humidity_2m),
+            live: true
+        };
+    } catch {
+        weather = { temp: 36, feels: 40, humidity: 58, live: false };
+    }
+    if ($('heatBox')) $('heatBox').innerHTML = heatMarkup();
+    const info = heatLevel(weather.feels);
+    if ($('heroTemp')) $('heroTemp').textContent = `${weather.temp}°C`;
+    if ($('heroHeat')) $('heroHeat').textContent = `${info.label} • Feels ${weather.feels}°C`;
 }
 
 function sortedCoolSpots() {
@@ -277,12 +359,11 @@ function auth() {
     pickMarker = null;
     pos = null;
     $('who').innerHTML = '';
-    $('litter').innerHTML = '';
-    $('city').style.filter = '';
 
     $('app').innerHTML = `
+    <div id="heatAnchor"></div>
     <div id="heatBox">${heatMarkup()}</div>
-    <div class="box">
+    <div id="reportAnchor" class="box">
         <h2>Log in or sign up</h2>
         <input id="nm" placeholder="Name (for sign up only)">
         <input id="em" type="email" placeholder="Email">
@@ -345,27 +426,13 @@ async function logout() {
 
 function render() {
     $('who').innerHTML = `
-        <button onclick="logout()">Log out (${esc(me.name)})</button>
+        <button class="sm ghost" onclick="logout()">Log out (${esc(me.name)})</button>
     `;
 
     const done = list.filter(x => x.status === 'done').length;
 
-    const dirt = list.length
-        ? Math.ceil((1 - done / list.length) * 8)
-        : 0;
-
-    $('litter').innerHTML = Array.from(
-        { length: dirt },
-        (_, i) => `
-            <span class="trash" style="position:absolute;top:245px;left:${i * 11 + 5}vw">
-                ${['🗑️', '🥤', '🛍️', '🍌'][i % 4]}
-            </span>
-        `
-    ).join('');
-
-    $('city').style.filter = `saturate(${1 - dirt * .05})`;
-
     let h = `
+    <div id="heatAnchor"></div>
     <div id="heatBox">${heatMarkup()}</div>
 
     <div class="stats">
@@ -385,7 +452,7 @@ function render() {
 
     if (me.role === 'citizen') {
         h += `
-        <div class="box">
+        <div id="reportAnchor" class="box">
             <h2>Report a problem</h2>
 
             <select id="type">
@@ -417,7 +484,7 @@ function render() {
     }
 
     h += `
-    <div class="box">
+    <div id="mapAnchor" class="box">
         <h2>Karachi map — Clean &amp; Cool</h2>
         <div class="map-toggles">
             <button class="sm pink ${mapLayers.reports ? 'on' : ''}" id="tgReports" onclick="toggleLayer('reports')">🗑️ Garbage reports</button>
@@ -740,6 +807,149 @@ function previewPhoto(input) {
     const img = $('phPreview');
     lastAiText = '';
     if ($('aiResult')) $('aiResult').innerHTML = '';
+    if (!img) return;
+    if (!file) {
+        img.style.display = 'none';
+        img.src = '';
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+        img.src = e.target.result;
+        img.style.display = 'block';
+    };
+    reader.readAsDataURL(file);
+}
+
+function getGeminiKey() {
+    return localStorage.getItem('saaf_gemini_key') || '';
+}
+
+function saveGeminiKey() {
+    const input = $('gemKey');
+    const key = input ? input.value.trim() : '';
+    if (!key) return toast('Please paste your Gemini API key');
+    localStorage.setItem('saaf_gemini_key', key);
+    toast('Gemini key saved in your browser');
+    scanRecyclables();
+}
+
+function clearGeminiKey() {
+    localStorage.removeItem('saaf_gemini_key');
+    toast('Gemini key removed');
+    if ($('aiResult')) $('aiResult').innerHTML = '';
+}
+
+function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error('Could not read photo'));
+        reader.readAsDataURL(file);
+    });
+}
+
+function addAiToDetails() {
+    if (!lastAiText || !$('det')) return;
+    const cur = $('det').value.trim();
+    $('det').value = cur ? `${cur}\n\n${lastAiText}` : lastAiText;
+    toast('Recycling scan added to details');
+}
+
+async function scanRecyclables() {
+    const box = $('aiResult');
+    const file = $('ph')?.files[0];
+
+    if (!file) {
+        return toast('Please choose a photo first');
+    }
+
+    const key = getGeminiKey();
+    if (!key) {
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>♻️ Gemini Recycling Scanner</b>
+                <p class="muted">Enter your Gemini API key to spot recyclables in this photo. It stays saved only in your browser (localStorage).</p>
+                <div class="ai-key-box">
+                    <input id="gemKey" type="password" placeholder="AIza...">
+                    <button class="sm sky" onclick="saveGeminiKey()">Save &amp; Scan</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    const btn = $('scanBtn');
+    if (btn) btn.disabled = true;
+    box.innerHTML = '<div class="ai-box">🔍 Scanning photo with Gemini...</div>';
+
+    try {
+        const b64 = await fileToBase64(file);
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [
+                        {
+                            text: 'Look at this garbage/waste photo from Karachi. Return ONLY valid JSON with keys: "recyclable" (array of short strings of items that can be recycled), "non_recyclable" (array of short strings), "tip" (one short practical sorting/recycling tip). If no waste is visible, return empty arrays and a brief tip.'
+                        },
+                        {
+                            inline_data: {
+                                mime_type: file.type || 'image/jpeg',
+                                data: b64
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: 'application/json'
+                }
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error?.message || 'Gemini request failed');
+        }
+
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(raw);
+        const rec = Array.isArray(parsed.recyclable) ? parsed.recyclable : [];
+        const non = Array.isArray(parsed.non_recyclable) ? parsed.non_recyclable : [];
+        const tip = parsed.tip || 'Keep dry recyclables separate from wet waste.';
+
+        lastAiText = `Recyclables spotted (Gemini): ${rec.length ? rec.join(', ') : 'None clearly visible'}.`;
+
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>♻️ Gemini Recycling Scan</b>
+                <p><b>Can be recycled:</b></p>
+                <ul>${rec.length ? rec.map(i => `<li>${esc(i)}</li>`).join('') : '<li>None clearly spotted</li>'}</ul>
+                ${non.length ? `<p><b>Non-recyclable / general waste:</b></p><ul>${non.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+                <p class="muted"><b>Tip:</b> ${esc(tip)}</p>
+                <div class="row-btns">
+                    <button class="sm mint" onclick="addAiToDetails()">Add to report details</button>
+                    <button class="sm" onclick="clearGeminiKey()">Remove key</button>
+                </div>
+            </div>
+        `;
+    } catch (e) {
+        box.innerHTML = `
+            <div class="ai-box">
+                <b>⚠️ Gemini Scan Error</b>
+                <p class="muted">${esc(e.message)}</p>
+                <button class="sm" onclick="clearGeminiKey()">Change / remove key</button>
+            </div>
+        `;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function previewPhoto(input) {
+    const file = input.files && input.files[0];
+    const img = $('phPreview');
     if (!img) return;
     if (!file) {
         img.style.display = 'none';

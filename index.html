@@ -23,7 +23,9 @@
         })();
     </script>
 
-    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@400;700&display=swap"
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
         rel="stylesheet">
 
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -31,66 +33,52 @@
 </head>
 
 <body>
-    <svg width="0" height="0" style="position:absolute">
-        <symbol id="truck" viewBox="0 0 130 70">
-            <path d="M4 10h76v44H4z" fill="#3ddc97" />
-            <path d="M14 18v28M30 18v28M46 18v28M62 18v28" stroke="#0b2545" stroke-width="3" />
-            <path d="M82 24h28l16 17v13H82z" fill="#ffc43d" />
-            <path d="M90 29h17l10 12H90z" fill="#bfeaff" />
-        </symbol>
-
-        <symbol id="wheel" viewBox="0 0 20 20">
-            <circle cx="10" cy="10" r="10" fill="#111" />
-            <path d="M10 3v14M3 10h14" stroke="#ddd" stroke-width="2" />
-        </symbol>
-    </svg>
-
-    <div id="loader">
-        <h1>Cleaning up Karachi...</h1>
-        <div id="lane">
-            <span style="left:28%">🗑️</span>
-            <span style="left:46%">🥤</span>
-            <span style="left:64%">🛍️</span>
-            <span style="left:82%">🍌</span>
-            <div id="mover"></div>
+    <div id="loader" aria-hidden="true">
+        <div class="loader-inner">
+            <div class="brand-mark lg">SK</div>
+            <div class="loader-bar"><div id="meter"></div></div>
+            <span id="pct" class="muted">0%</span>
         </div>
-        <div id="meter"></div>
-        <h3 id="pct">0%</h3>
     </div>
 
     <nav>
-        <b>Saaf Karachi</b>
-        <a class="btn pink" href="tel:1128">📞 Helpline 1128</a>
-        <a class="btn" href="https://wa.me/923181030851" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-        <button id="themeBtn" class="theme-btn" type="button" onclick="toggleTheme()" aria-label="Toggle light or dark mode" title="Toggle light/dark mode">☀️</button>
-        <span id="who"></span>
+        <a class="brand" href="#top">
+            <span class="brand-mark">SK</span>
+            <span>Saaf Karachi</span>
+        </a>
+        <div class="nav-actions">
+            <a class="btn ghost sm" href="tel:1128">Helpline 1128</a>
+            <a class="btn ghost sm" href="https://wa.me/923181030851" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <button id="themeBtn" class="theme-btn" type="button" onclick="toggleTheme()" aria-label="Toggle light or dark mode" title="Toggle light/dark mode">☀️</button>
+            <span id="who"></span>
+        </div>
     </nav>
 
-    <div class="art"></div>
-
-    <div id="city">
-        <div class="stars"></div>
-        <div class="moon"></div>
-        <div class="cloud"></div>
-
-        <div class="hero">
-            <h1>Clean &amp; cool Karachi</h1>
-            <p>Report garbage. Claim clean-ups. Find water &amp; shade.</p>
+    <header id="top" class="hero-section">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-content">
+            <span class="eyebrow"><span class="dot"></span> Clean &amp; Cool • Karachi</span>
+            <h1>Keep Karachi<br><span class="grad-text">clean &amp; cool.</span></h1>
+            <p class="hero-sub">Report garbage piles with a photo and pin, claim neighborhood clean-ups, check live heat warnings with nearby water &amp; shade points, and scan recyclables with Gemini AI.</p>
+            <div class="hero-cta">
+                <a class="btn primary" href="#reportAnchor">Report a Pile</a>
+                <a class="btn secondary" href="#heatAnchor">Water &amp; Shade</a>
+                <a class="btn ghost" href="#mapAnchor">Live Map</a>
+            </div>
         </div>
-
-        <svg class="skyline" viewBox="0 0 600 140" preserveAspectRatio="xMidYMax slice">
-            <g fill="#0b2545">
-                <path d="M0 140V70h45v25h30V40h40v100h50V80h35v60zM410 140V55h40v85h15V85h50v35h30V35h35v105z" />
-                <path d="M225 140V95h25V75h15c5-60 75-60 80 0h15v20h25v45h-60v-30c-8-25-32-25-40 0v30z" />
-            </g>
-        </svg>
-
-        <div class="road"></div>
-        <div class="cruise" id="cruise"></div>
-        <div id="litter"></div>
-    </div>
-
-    <div class="art"></div>
+        <div class="hero-metrics" id="heroMetrics">
+            <div class="metric-card">
+                <span class="metric-label">Air Status</span>
+                <strong id="heroTemp">--°C</strong>
+                <small id="heroHeat">Checking live weather...</small>
+            </div>
+            <div class="metric-card">
+                <span class="metric-label">Cooling Points</span>
+                <strong>18+</strong>
+                <small>Water sabeels &amp; shaded parks</small>
+            </div>
+        </div>
+    </header>
 
     <main id="app">Loading...</main>
     <footer class="site-footer">
