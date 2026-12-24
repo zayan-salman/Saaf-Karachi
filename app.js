@@ -268,7 +268,7 @@ const guide = `
 <div class="box">
     <h2>How it works</h2>
     <ol>
-        <li>Create an account or log in instantly (all data persists in your browser via <code>localStorage</code>).</li>
+        <li>Jump straight in — no login required! All data saves automatically in your browser via <code>localStorage</code>.</li>
         <li>Spot a garbage pile? Pick your area, enter a description, upload a photo, share location (or tap the map), and optionally scan recyclables with <b>Gemini AI</b>.</li>
         <li>Volunteers and admins can claim open clean-ups, update status, and mark them cleaned (+10 points).</li>
         <li>Check the live <b>Heat Warning</b> banner to find the nearest public <b>water &amp; shade points</b>.</li>
@@ -381,9 +381,24 @@ function load() {
     votes = readJSON(STORE.votes, []);
 
     const sessionId = localStorage.getItem(STORE.session);
-    me = sessionId ? people.find(u => u.id === sessionId) || null : null;
+    me = (sessionId && people.find(u => u.id === sessionId))
+        || people.find(u => u.id === 'u_citizen')
+        || people[0];
 
-    if (!me) return auth();
+    if (!me) {
+        me = {
+            id: 'u_citizen',
+            full_name: 'Karachi Resident',
+            email: '',
+            role: 'citizen',
+            points: 0,
+            created_at: new Date().toISOString()
+        };
+        people.push(me);
+        writeJSON(STORE.users, people);
+    }
+
+    localStorage.setItem(STORE.session, me.id);
     render();
 }
 
@@ -494,9 +509,7 @@ function render() {
     const isWorker = me.role === 'worker';
     const displayName = cName(me);
 
-    $('who').innerHTML = `
-        <button class="sm ghost" onclick="logout()">Log out (${esc(displayName)})</button>
-    `;
+    $('who').innerHTML = '';
 
     const done = list.filter(x => x.status === 'done').length;
     const myReports = list.filter(x => x.user_id === me.id);
@@ -713,22 +726,14 @@ function cards() {
                     <button class="sm pink" onclick="del(${arg(x.id)})">Delete</button>
                 </div>
             `;
-        } else if (isWorker && st !== 'done') {
-            act = `
-                <div class="row-btns">
-                    <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)})" ${voted ? 'disabled' : ''}>
-                        👍 ${voted ? 'Voted' : 'Upvote'} (${n})
-                    </button>
-                    ${st === 'pending' ? `<button class="sm sky" onclick="updateStatus(${arg(x.id)}, 'progress')">Start clean-up</button>` : ''}
-                    <button class="sm mint" onclick="updateStatus(${arg(x.id)}, 'done')">Mark cleaned</button>
-                </div>
-            `;
         } else {
             act = `
                 <div class="row-btns">
                     <button class="sm ${voted ? 'ghost' : ''}" onclick="vote(${arg(x.id)})" ${voted ? 'disabled' : ''}>
                         👍 ${voted ? 'Voted' : 'Me too'} (${n})
                     </button>
+                    ${st === 'pending' ? `<button class="sm sky" onclick="updateStatus(${arg(x.id)}, 'progress')">Start clean-up</button>` : ''}
+                    ${st !== 'done' ? `<button class="sm mint" onclick="updateStatus(${arg(x.id)}, 'done')">Mark cleaned</button>` : ''}
                     ${x.latitude != null && x.longitude != null ? `
                         <button class="sm ghost" onclick="focusSpot(${Number(x.latitude)}, ${Number(x.longitude)}, ${arg(x.title || x.location || 'Complaint')})">View pin</button>
                     ` : ''}
